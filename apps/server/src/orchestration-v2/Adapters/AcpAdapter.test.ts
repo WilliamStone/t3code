@@ -3161,6 +3161,68 @@ describe("AcpAdapter", () => {
     }).pipe(Effect.provide(layerTest)),
   );
 
+  it.effect("surfaces a session/load failure without opening a replacement", () =>
+    Effect.gen(function* () {
+      let newCalls = 0;
+      const loadError = acpRequestError({
+        code: -32015,
+        message: "Session already open in another process",
+        method: "session/load",
+      });
+      const error = yield* Effect.flip(
+        openAcpHarness({
+          initialNativeThreadId: "existing-session",
+          runtime: {
+            onStart: () => Effect.fail(loadError),
+            onNewSession: () => {
+              newCalls += 1;
+              return Effect.succeed(acpStartResult("replacement-session"));
+            },
+          },
+        }),
+      );
+      assert.equal(error._tag, "ProviderAdapterOpenSessionError");
+      assert.equal(newCalls, 0);
+    }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect("surfaces a session/load failure when starting a turn", () =>
+    Effect.gen(function* () {
+      const loadError = acpRequestError({
+        code: -32015,
+        message: "Session already open in another process",
+        method: "session/load",
+      });
+      let newCalls = 0;
+      const acp = yield* openAcpHarness({
+        runtime: {
+          onStart: () => Effect.succeed(acpStartResult("open-session")),
+          onLoadSession: () => Effect.fail(loadError),
+          onNewSession: () => {
+            newCalls += 1;
+            return Effect.succeed(acpStartResult("replacement-session"));
+          },
+        },
+      });
+      const previousNativeId = acp.thread.currentProviderThread().nativeThreadRef?.nativeId;
+      const existingThread: OrchestrationV2ProviderThread = {
+        ...acp.thread.currentProviderThread(),
+        nativeThreadRef: {
+          driver: ACP_TEST_DRIVER,
+          nativeId: "existing-session",
+          strength: "strong",
+        },
+      };
+      const error = yield* acp.harness.session
+        .startTurn(yield* acp.turnInputFor(existingThread, "hello"))
+        .pipe(Effect.flip);
+      assert.equal(error._tag, "ProviderAdapterTurnStartError");
+      assert.equal(newCalls, 0);
+      assert.isEmpty(acp.controller().prompts());
+      assert.equal(acp.thread.currentProviderThread().nativeThreadRef?.nativeId, previousNativeId);
+    }).pipe(Effect.provide(layerTest)),
+  );
+
   const openInactivityHarness = Effect.fn("openInactivityHarness")(function* (
     opts: {
       readonly runtimeMode?: RuntimeMode;

@@ -350,6 +350,11 @@ const nativeSessionLoadFailed = (error: unknown): boolean =>
   ACP_CONNECTION_LOST_TAGS.some((tag) => Predicate.isTagged(error, tag)) ||
   (Predicate.hasProperty(error, "cause") && nativeSessionLoadFailed(error.cause));
 
+// A failed session/load must never be replaced with a fresh native session.
+const sessionLoadFailed = (error: unknown): boolean =>
+  (isAcpRequestError(error) && error.method === "session/load") ||
+  (Predicate.hasProperty(error, "cause") && sessionLoadFailed(error.cause));
+
 /**
  * Whether a non-truncating provider's native session lost the conversation kept before `run`.
  * Rollback resets it: the newest accepted turn was rolled back (works without legacy-missing
@@ -2750,6 +2755,7 @@ export const layer: Layer.Layer<
         if (
           resumed._tag === "Failure" &&
           (resumed.failure._tag === "ProviderAdapterThreadInUseError" ||
+            sessionLoadFailed(resumed.failure) ||
             outcomeUnknown(resumed.failure))
         ) {
           return yield* loadFromProvider(Effect.fail(resumed.failure));
@@ -3325,6 +3331,7 @@ export const layer: Layer.Layer<
         ) {
           if (
             resumeFellBack ||
+            sessionLoadFailed(error) ||
             !nativeSessionLoadFailed(error) ||
             outcomeUnknown(error) ||
             !(yield* isCurrentAttemptInStatus("running")) ||

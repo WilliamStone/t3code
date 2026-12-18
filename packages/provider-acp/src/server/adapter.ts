@@ -10662,10 +10662,9 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
         } else {
           const failedMethod =
             "method" in initialStart.failure ? initialStart.failure.method : undefined;
-          if (
-            input.initialNativeThreadId === undefined ||
-            (failedMethod !== "session/load" && failedMethod !== "session/resume")
-          ) {
+          // Only a stale session/resume may fall back to a fresh native session. A failed
+          // session/load must surface instead of silently replacing the conversation.
+          if (input.initialNativeThreadId === undefined || failedMethod !== "session/resume") {
             return yield* initialStart.failure;
           }
           yield* Ref.set(initialSessionActivationFailure, {
